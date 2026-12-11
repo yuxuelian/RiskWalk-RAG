@@ -172,8 +172,9 @@ def main():
         "union_graph_dense_bm25": union_inter_leaved["graph+dense+bm25"],
         "union_set_coverage": union_set_coverage,
     }
-    atomic(OUTPUT / "rag2026-falsification" / "bridge_hybrid_recall_retrieval_only.json", summary)
-    per_q_path = OUTPUT / "rag2026-falsification" / "bridge_hybrid_recall_per_question.json"
+    suffix = "" if ds == "musique" else f"_{ds}"
+    atomic(OUTPUT / "rag2026-falsification" / f"bridge_hybrid_recall_retrieval_only{suffix}.json", summary)
+    per_q_path = OUTPUT / "rag2026-falsification" / f"bridge_hybrid_recall_per_question{suffix}.json"
     atomic(per_q_path, {"dataset": ds, "rows": scored})
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 

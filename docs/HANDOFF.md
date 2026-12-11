@@ -1,9 +1,9 @@
 # 交接文档：BG-HippoRAG2 · rag_2026 创新点证伪与正刊路线（2026-12-11，2026-12-12 更新）
 
 > 交接对象：接手本项目的开发 Agent。
-> 一句话现状：**创新提案 `rag_2026.md` 已被 7 轮 seed43 受控实验彻底证伪（含最后的桥接混合补召）；蓝图一已就地否决，正式转入路径 C（极简机制 + 深度边界实证）正刊重构。报告已写到第十节完整收尾（261 行），当前无待办的跑数任务。**
+> 一句话现状：**创新提案 `rag_2026.md` 已被 7 轮 seed43 受控实验彻底证伪（含最后的桥接混合补召）；蓝图一已就地否决，正式转入路径 C（极简机制 + 深度边界实证）正刊重构。报告已写到第十一节（312 行）。**实验已封板**：全部 GPU 服务已停止，不再启动任何推理服务；下一步只有写稿。**
 
-> **2026-12-12 更新摘要**：补完桥接并集口径 → 混合补召天花板仅 +2 题（+4.3pp）、26.1% 缺失 gold 在三源 Top-30 全不可达 → 蓝图一证伪。LLM 服务当前**已起**（cuda0/cuda1/llm-pool，见 §2.2）。
+> **2026-12-12 更新摘要**：① 补完桥接并集口径（三库）→ 混合补召天花板 +0/+1/+2 题 → 蓝图一证伪；② 语义门控反转表补齐**全量 1000 题**（`semantic_gate_full1000_*.json`）并做 40 题独立复核（κ=0.486，判官零误判、召回 54.2% ⇒ 反转表是保守下界）；③ 发现 **EM 噪声双向污染**（精确率 0.979–0.993 → 语义口径 0.767–0.888），已列为投稿必改项；④ 修正报告第八节误用 v1 数字的问题；⑤ **GPU 全部停止，实验封板**。
 
 ---
 
@@ -54,7 +54,8 @@
 | `verify_harsanyi_synergy_gate.py` | 生成侧 Harsanyi 协同 + min-margin（v2 修过 BPE 切片 bug） | ✅ 完成 |
 | `run_path_a_diagnostics.py` | 语义门控召回 + MuSiQue 5 桶解剖（含可复用 `make_rag`） | ✅ 完成 |
 | `verify_bridge_hybrid_recall.py` | 桥接混合补召·端到端 QA 版 | ⚠️ **太慢（>30min），已 kill，未完成** |
-| `verify_bridge_hybrid_recall_fast.py` | 桥接混合补召·纯检索版（10 线程，含并集上限口径 + per-question 落盘 + anchor 缓存） | ✅ **完成（已定案）** |
+| `verify_bridge_hybrid_recall_fast.py` | 桥接混合补召·纯检索版（10 线程，含并集上限口径 + per-question 落盘 + anchor 缓存；输出名按数据集后缀区分，musique 无后缀） | ✅ 完成（已定案） |
+| `verify_semantic_gate_full1000.py` | 语义门控反转表·全量 1000 题版（初始检索+门控+事后语义复判，逐题落盘供算 κ） | ✅ 完成（已封板） |
 
 脚本间复用关系：fast 版 import 了 `verify_anchor_adaptive_damping.extract_bridge_anchor`（**需要 LLM 服务**，当前卡点）；`run_path_a_diagnostics.make_rag` 和 `verify_rag_2026_falsification` 的 `load_questions_and_answers/load_gold_titles/exact_match/doc_title/compute_auroc` 也被多处 import。
 
@@ -101,12 +102,13 @@
 
 ## 5. 待办事项（按优先级）
 
+0. **[必改] 投稿前口径修正**：主表/摘要的"精确率 99.2%–100%"是 **EM 口径**，语义口径只有 **76.7%–88.8%**（见报告 §11.3）。必须改为双口径并说明这是 EM 噪声的对称污染，否则审稿人按语义复核会同时质疑精确率与召回率。
 1. **[下一步·写稿] 路径 C 正刊重构**：以"极简机制 + 深度边界实证"成文，三大核心资产：
    - 语义门控召回反转表（strict EM 41.3% → semantic 66.7%，门控精确率 100%）；
    - 桶 C 天花板分析（Bridge 阶段图检索 50% 天花板 + 三源不可达 26.1% 的结构性证据）；
    - 7 轮证伪 + 跨库符号翻转（Harsanyi two_wiki 0.158 vs hotpotqa 0.487）的失败教训。
 2. **[可选] 补 MusiQue→三库外推**：若审稿需要，可把桥接并集口径在 two_wiki/hotpotqa 各跑一遍（脚本已泛化，`--dataset` 即可，需 LLM 服务在）。
-3. **[已完成] 报告第十节**：`docs/rag2026-falsification-report.md` 已写到 261 行，第八/九/十节完整。
+3. **[已完成] 报告第十/十一节**：`docs/rag2026-falsification-report.md` 已写到 312 行；`docs/paper-new-sections-5.4-5.5.tex` 提供可直接粘贴的 LaTeX 表格（5.4-A/B/C、5.5-A/B/C）。
 4. **[已完成] git 提交**：报告 + HANDOFF + 7 个脚本已在 2026-12-12 显式路径提交。**严禁提交**：数据集、索引、嵌入、结果 JSON、LLM 缓存、日志、编译产物、worktree。
 
 ## 6. 硬性约束（违反即返工）

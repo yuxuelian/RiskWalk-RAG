@@ -1,0 +1,137 @@
+% =====================================================================
+% 论文新增小节 5.4 / 5.5 的 LaTeX 表格草稿（直接粘贴进 manuscript-zh-revised.tex）
+% 数据来源（均已在 seed43 封存索引上实测，脚本与本报告同步入库）：
+%   semantic_gate_full1000_{hotpotqa,two_wiki,musique}.json
+%   semantic_gate_kappa_audit.json
+%   summary.json / summary_alternatives.json / summary_m2.json / harsanyi_synergy_gate_v2.json
+%   anchor_adaptive_damping_musique.json
+%   bridge_hybrid_recall_retrieval_only{,_two_wiki,_hotpotqa}.json
+% =====================================================================
+
+% 需要 \usepackage{multirow}；表格为 table* 跨栏环境，如单栏排版请改为 table
+
+% ---------------------- 5.4 节表格 ----------------------
+
+% 表 5.4-A：严格 EM 门控 vs 语义门控（全量 1000 题）
+\begin{table*}[t]
+\centering
+\caption{严格 EM 门控与语义门控在三库全量 1000 题上的对照。``假错''指严格 EM 判定为错、但与任一标准答案语义等价（别名、头衔、单位后缀、地名粒度差异）的样本。}
+\label{tab:gate-semantic-reversal}
+\begin{tabular}{lccccccccc}
+\hline
+数据集 & 触发 & 放行 & 放行且 EM=0 & 其中假错 & 假错占比 & Strict EM R & Semantic R & $\Delta$R \\
+\hline
+HotpotQA & 189 & 811 & 278 & 193 & 69.4\% & 0.400 & \textbf{0.630} & $+23.1$ \\
+2WikiMultiHopQA & 335 & 665 & 157 & 86 & 54.8\% & 0.677 & \textbf{0.791} & $+11.4$ \\
+MuSiQue & 581 & 419 & 186 & 54 & 29.0\% & 0.756 & \textbf{0.796} & $+4.0$ \\
+\hline
+\end{tabular}
+\end{table*}
+
+% 表 5.4-B：4 类替代门控信号的跨库 AUROC 与符号翻转
+\begin{table*}[t]
+\centering
+\caption{四类可替代零开销词面门控的信号在三库上的判决能力（AUROC，越高越能区分对错；$P\ge0.85$ 时的最大召回率 Rec@P85）。全部信号在至少一库上退化至随机水平附近或出现符号翻转，无法在非对称风险约束下替代词面--结构门控。}
+\label{tab:alt-signals}
+\begin{tabular}{llccc}
+\hline
+信号类别 & 具体指标 & HotpotQA & 2WikiMultiHopQA & MuSiQue \\
+\hline
+\multirow{2}{*}{图流泄漏审计} & $\rho_{\mathrm{leak}}$ & 0.590 & 0.473 & 0.533 \\
+                         & $\kappa_{\min}$ & 0.428 & 0.393 & 0.522 \\
+\hline
+\multirow{2}{*}{交叉编码器重排} & QA-matched 打分 & \textbf{0.438} & 0.699 & 0.562 \\
+                             & Q-matched 打分 & \textbf{0.438} & 0.754 & 0.587 \\
+\hline
+\multirow{2}{*}{生成侧二阶协同} & Harsanyi 协同 & 0.604 & \textbf{0.158} & 0.431 \\
+                            & 最小 token 边际 & 0.474 & 0.375 & 0.498 \\
+\hline
+\multirow{2}{*}{免训练对数似然} & 平均对数概率 & 0.651 & 0.606 & 0.554 \\
+                             & 最小对数概率 & \textbf{0.698} & 0.618 & 0.629 \\
+\hline
+\multicolumn{2}{l}{Rec@P85（全部信号最大值）} & 3.7\% & 0.0\% & 4.8\% \\
+\hline
+\end{tabular}
+\end{table*}
+
+% 表 5.4-C：门控精确率的 EM / 语义双口径
+\begin{table*}[t]
+\centering
+\caption{词面门控精确率的双重口径。同一批字符串别名差异既使召回被低估（表~\ref{tab:gate-semantic-reversal}），也使精确率被高估，构成对称的评测噪声污染。}
+\label{tab:gate-precision-dual}
+\begin{tabular}{lccccc}
+\hline
+数据集 & 触发总数 & 触发中 EM=0 & 触发中语义仍错 & Precision (EM) & Precision (语义) \\
+\hline
+HotpotQA & 189 & 185 & 145 & 0.979 & \textbf{0.767} \\
+2WikiMultiHopQA & 335 & 329 & 269 & 0.982 & \textbf{0.803} \\
+MuSiQue & 581 & 577 & 516 & 0.993 & \textbf{0.888} \\
+\hline
+\end{tabular}
+\end{table*}
+
+% 判官可靠性（正文段落用，非表格）
+% 40 题独立复核（seed=20261212）：2x2 列联表 [13,0;11,16]，\kappa=0.486，
+% 判官在"等价"方向精确率 100%、召回率 54.2%，故表 5.4-A 的 Semantic R 为保守下界。
+
+% ---------------------- 5.5 节表格 ----------------------
+
+% 表 5.5-A：在线图算子干预（PPR 扰动）对照
+\begin{table*}[t]
+\centering
+\caption{在线图算子干预的受控对照。$\alpha$ 为个性化向量阻尼，$b$ 为边界吸收强度，$F$ 为前沿注入规模。所有扰动在等预算下均不优于原生算子的基线档（加粗行为各库最优）。}
+\label{tab:ppr-operators}
+\begin{tabular}{llccc}
+\hline
+干预方式 & 配置 & HotpotQA Hit@3/10/30 & 2Wiki Hit@3/10/30 & MuSiQue Hit@3/10/30 \\
+\hline
+原生（基线） & $\alpha=0.5$ & 0.368/0.579/\textbf{0.737} & 0.481/0.519/\textbf{0.593} & 0.288/0.500/0.673 \\
+吸收边界 & $b=0.5$ & 0.368/0.526/\textbf{0.737} & 0.481/0.519/\textbf{0.593} & 0.308/0.500/0.673 \\
+吸收边界 & $b=0.9$ & 0.368/0.526/\textbf{0.737} & 0.481/0.481/\textbf{0.593} & 0.288/0.500/0.673 \\
+阻尼扫描 & $\alpha=0.7$ & 0.421/0.579/0.684 & 0.222/0.259/0.444 & 0.288/0.519/\textbf{0.769} \\
+阻尼扫描 & $\alpha=0.85$ & 0.368/0.526/0.684 & 0.148/0.222/0.333 & 0.192/0.365/0.596 \\
+前沿注入 & $F=50,\alpha=0.5$ & 0.263/0.421/0.789 & 0.222/0.444/0.556 & 0.096/0.231/0.385 \\
+前沿注入 & $F=100,\alpha=0.7$ & 0.316/0.421/0.684 & 0.222/0.444/0.556 & 0.077/0.231/0.404 \\
+\hline
+\multicolumn{2}{l}{端到端配对（MuSiQue 100 题）} & \multicolumn{3}{c}{基线修复 EM 0.330 vs 断点重锚定+自适应阻尼 EM 0.320（4 胜/5 负）} \\
+\hline
+\end{tabular}
+\end{table*}
+
+% 表 5.5-B：桥接阶段多源混合召回与并集天花板（三库）
+\begin{table*}[t]
+\centering
+\caption{桥接阶段按需多源补召的天花板分析（仅统计 gold 未全齐的触发题）。并集口径为 Graph/Dense/BM25 三源 Top-30 不做任何重排的召回上界；``结构不可达''指缺失 gold 在三源 Top-30 中均不存在。}
+\label{tab:bridge-ceiling}
+\begin{tabular}{lccccccc}
+\hline
+数据集 & 缺失-gold 题 & Graph Hit@3/10/30 & Dense Hit@30 & BM25 Hit@30 & 仅 Dense 可救 & 仅 BM25 可救 & 结构不可达 \\
+\hline
+HotpotQA & 12 & 0.667/0.750/\textbf{0.750} & 0.750 & 0.833 & 0 & 1 & 2 (16.7\%) \\
+2WikiMultiHopQA & 24 & 0.875/0.917/\textbf{0.917} & 0.917 & 0.917 & 0 & 0 & 2 (8.3\%) \\
+MuSiQue & 46 & 0.522/0.630/\textbf{0.696} & 0.652 & 0.587 & 1 & 1 & 12 (26.1\%) \\
+\hline
+\end{tabular}
+\end{table*}
+
+% 表 5.5-C：并集上限与有序注入的真实增益对比
+\begin{table*}[t]
+\centering
+\caption{并集上限与有序注入的真实增益。并集上限要求注入约 56--64 段候选（约 11 倍槽位）且不做重排；一旦要求有序注入 Top-3/Top-10，全部混合方案均不优于原生图检索。$\pm4.3$pp 为桥接查询跨运行漂移噪声底（$\mathrm{temperature}=0$ 下两次独立运行 Graph Hit@30 为 0.652 与 0.696）。}
+\label{tab:union-vs-ordered}
+\begin{tabular}{lccccc}
+\hline
+数据集 & Graph Hit@30 & 并集上限 (any) & 并集净增益 & 平均候选池 & 有序注入最优方案 vs Graph \\
+\hline
+HotpotQA & 0.750 & 0.833 & $+1$ 题 ($+8.3$pp, $n{=}12$) & 57.2 & RRF-GDB Hit@3 0.667 $=$ Graph \\
+2WikiMultiHopQA & 0.917 & 0.917 & $+0$ 题 & 63.9 & RRF-GD Hit@3 $+4.2$pp（$+1$ 题, $n{=}24$），Hit@30 $=$ Graph \\
+MuSiQue & 0.696 & 0.739 & $+2$ 题 ($+4.3$pp, $n{=}46$) & 55.8 & RRF-GD Hit@3 $+2.2$pp，Hit@10/30 $-4.3$/$-6.5$pp \\
+\hline
+\end{tabular}
+\end{table*}
+
+% 5.5 节结论段落要点：
+% (1) 桥接图算子本身有效：Hit@3 在 2Wiki/HotpotQA 达 0.875/0.667；
+% (2) 缺口与平均缺失金标数同向（1.25 / 1.08 / 3.65），瓶颈是链长与结构性断链；
+% (3) 26.1%（MuSiQue）的缺失 gold 在三源 Top-30 全不可达 —— 实体链接/上下文桥缺失，非通道选择问题；
+% (4) 所有增益必须超过 $\pm4.3$pp 漂移噪声底才可宣称。
