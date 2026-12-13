@@ -19,7 +19,7 @@ def create(*,cfg,switches,output_root):
  from hipporag.utils.config_utils import BaseConfig
  settings=dict(cfg['base_config']);assert settings['read_only_index'] is True
  assert not settings.get('force_index_from_scratch',False) and not settings.get('force_openie_from_scratch',False)
- repo=Path(__file__).resolve().parents[3].resolve()
+ repo=Path(__file__).resolve().parents[2].resolve()
  index=Path(cfg['index_root']).resolve();seal_path=Path(cfg['index_manifest']).resolve();seal=json.loads(seal_path.read_text())
  # Isolation guard: every input must live inside this worktree.
  for label,path in (('index_root',index),('index_manifest',seal_path)):

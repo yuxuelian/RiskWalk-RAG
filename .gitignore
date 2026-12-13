@@ -41,3 +41,8 @@ organized
 sef-budget-controls
 review
 dataset_paper
+
+# seed=42 frozen rebuild workspace and seed=43 runtime cache copies (data, not code)
+experiment/shared42/
+experiment/shared43-run/
+experiment/logs/

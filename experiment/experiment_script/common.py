@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]  # <repo>/experiment/experiment_script -> <repo>
 SHARED = Path(os.environ.get('DEGR_SHARED', ROOT / 'experiment/shared')).resolve()
 OUTPUT = Path(os.environ.get('DEGR_OUTPUT', ROOT / 'experiment/experiment_results/dense-egr')).resolve()
 DATASETS = ('hotpotqa', 'two_wiki', 'musique')
