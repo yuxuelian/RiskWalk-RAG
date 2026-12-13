@@ -65,23 +65,31 @@ def main():
     ap.add_argument('--gold', type=Path, required=True)
     ap.add_argument('--name', required=True)
     ap.add_argument('--condition', required=True)
+    ap.add_argument('--passage-ids', type=Path, default=None,
+                    help='JSONL with id/title/text of the runner\'s own passage ids; maps them to corpus chunk ids')
     a = ap.parse_args()
 
     gold = {}
     for row in map(json.loads, a.gold.read_text().splitlines()):
         gold[row['id']] = {'answers': row['answers'],
                            'ids': {chunk_id(v['title'], v['text']) for v in row['gold_evidence']['evidence']}}
+    external_map = {}
+    if a.passage_ids is not None:
+        for row in map(json.loads, a.passage_ids.read_text().splitlines()):
+            external_map[row['id']] = chunk_id(str(row['title']).strip(), str(row['text']).strip())
     items = [json.loads(p.read_text()) for p in sorted((a.run_dir / 'items').glob('*.json'))]
     assert items, f'no items under {a.run_dir}'
-    chunk_id_space = all(str(k).startswith('chunk-') for it in items[:50]
-                         for k in next((it[f] for f in ('context_ids', 'qa_context_keys', 'retrieved_passage_keys', 'contexts') if f in it), []))
+    sample_keys = [k for it in items[:50]
+                   for k in next((it[f] for f in ('context_ids', 'qa_context_keys', 'retrieved_passage_keys', 'contexts') if f in it), [])]
+    chunk_id_space = bool(sample_keys) and all(
+        (external_map.get(k, normalise_key(k)) or '').startswith('chunk-') for k in sample_keys)
     rows = []
     for item in items:
         true = gold[item['id']]
         # The aligned baseline runners name the delivered passage ids differently.
         for field in ('context_ids', 'qa_context_keys', 'retrieved_passage_keys', 'contexts'):
             if field in item:
-                final = {normalise_key(k) for k in item[field]}
+                final = {external_map.get(k, normalise_key(k)) for k in item[field]}
                 break
         else:
             raise KeyError(f'no passage-id field in {sorted(item)}')

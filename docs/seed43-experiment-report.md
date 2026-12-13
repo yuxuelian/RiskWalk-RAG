@@ -58,7 +58,7 @@
 | SDRAG | 47.90 / 62.70 / 7.40 | 55.90 / 64.08 / 7.42 | 24.70 / 32.49 / 7.63 |
 | S2G-RAG | 59.20 / 74.95 / 5.05 | 57.30 / 65.60 / 6.11 | 35.70 / 48.25 / 8.18 |
 
-S2G-RAG 交付的证据 id 不是语料块编号，故其 R@Match/AR@Match 记为不可比（表中 `--`）。
+S2G-RAG 交付的证据 id 是其自有语料清单编号（sha256），用 `12_score_external_run.py --passage-ids <S2G corpus>/passages.jsonl` 按 `chunk_id(title, text)` 映射回语料块编号后即可计算 R@Match/AR@Match，三库映射后 `evidence_id_space=corpus_chunk_ids`：HotpotQA 96.85/93.90、2Wiki 93.27/85.60、MuSiQue 75.92/48.00。
 
 ## 5. 门控与校验器（完整臂，统一 $\mathcal{C}_0$）
 
