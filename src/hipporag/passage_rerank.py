@@ -80,3 +80,24 @@ class PassageReranker:
             self.last_usage["metadata"] = {"endpoint": self.base_url, "model": self.model_name, "error": repr(exc)}
             if strict: raise
             return self._fallback(passages, top_k)
+
+    def score(self, query: str, passages: Sequence[str]) -> List[float]:
+        """Return relevance scores aligned with input passages using the reranker endpoint."""
+        if not passages or self.client is None or not self.base_url:
+            return [0.0 for _ in passages]
+        try:
+            response = self.client.post(
+                self.base_url.rstrip("/") + "/rerank",
+                json={"model": self.model_name, "query": query, "documents": list(passages), "top_n": len(passages)},
+            )
+            response.raise_for_status()
+            payload = response.json()
+            scores = [0.0 for _ in passages]
+            for item in payload.get("results", []):
+                idx = item.get("index")
+                rel = item.get("relevance_score")
+                if isinstance(idx, int) and 0 <= idx < len(passages) and rel is not None:
+                    scores[idx] = float(rel)
+            return scores
+        except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError, httpx.HTTPError):
+            return [0.0 for _ in passages]

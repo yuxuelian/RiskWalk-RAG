@@ -11,6 +11,9 @@ ARMS = {
     'dense': {'dense_enabled': True, 'egr_enabled': False},
     'egr': {'dense_enabled': False, 'egr_enabled': True},
     'dense-egr': {'dense_enabled': True, 'egr_enabled': True},
+    'rppr-only': {'dense_enabled': True, 'egr_enabled': True, 'residual_ppr_enabled': True, 'risk_gate_enabled': False},
+    'risk-gate-only': {'dense_enabled': True, 'egr_enabled': True, 'residual_ppr_enabled': False, 'risk_gate_enabled': True},
+    'dense-egr-v2': {'dense_enabled': True, 'egr_enabled': True, 'residual_ppr_enabled': True, 'risk_gate_enabled': True},
 }
 
 

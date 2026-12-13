@@ -1162,6 +1162,7 @@ class HippoRAG:
         from types import SimpleNamespace
         reader = object.__new__(HippoRAG)
         reader.global_config = SimpleNamespace(egr_enabled=False, dense_enabled=False,
+            risk_gate_enabled=getattr(self.global_config, 'risk_gate_enabled', False),
             qa_top_k=max(len(q.docs) for q in queries), dataset=self.global_config.dataset)
         reader.qa_llm = self.qa_llm
         reader.prompt_template_manager = self.prompt_template_manager
@@ -1215,7 +1216,8 @@ class HippoRAG:
             all_qa_messages.append(
                 self.prompt_template_manager.render(name=f'rag_qa_{prompt_dataset_name}', prompt_user=prompt_user))
 
-        all_qa_results = [self.qa_llm.infer(qa_messages) for qa_messages in tqdm(all_qa_messages, desc="QA Reading")]
+        qa_infer_kwargs = {"logprobs": True, "top_logprobs": 2} if getattr(self.global_config, 'risk_gate_enabled', False) else {}
+        all_qa_results = [self.qa_llm.infer(qa_messages, **qa_infer_kwargs) for qa_messages in tqdm(all_qa_messages, desc="QA Reading")]
 
         all_response_message, all_metadata, all_cache_hit = zip(*all_qa_results)
         all_response_message, all_metadata = list(all_response_message), list(all_metadata)
@@ -2186,6 +2188,120 @@ class HippoRAG:
         if return_reset_prob:
             return ppr_sorted_doc_ids, ppr_sorted_doc_scores, node_weights.copy()
         return ppr_sorted_doc_ids, ppr_sorted_doc_scores
+
+    def retrieve_anchor_residual_ppr(
+        self,
+        query: str,
+        anchor_entities: List[str],
+        visited_passage_ids: Optional[set] = None,
+        num_to_retrieve: int = 30,
+        alpha: float = 0.5,
+        beta: float = 1.0,
+    ) -> QuerySolution:
+        """Anchor-driven online residual PPR re-walk on the frozen graph index.
+
+        Constructs a composite personalization vector combining:
+          1) solved anchor entity nodes p_anchor(E_anchor),
+          2) missing-fact query reset vector p_query(f_missing),
+          3) negative damping -beta * m_visited(C_t) on already-visited passages,
+        clamped to non-negative and L1-normalized before running PPR on the
+        frozen transition matrix M.
+        """
+        if not self.ready_to_retrieve:
+            self.prepare_retrieval_objects()
+
+        self.get_query_embeddings([query])
+        query_fact_scores = self.get_fact_scores(query)
+        top_k_fact_indices, top_k_facts, _ = self.rerank_facts(query, query_fact_scores)
+
+        n_nodes = self.graph.vcount()
+        if len(top_k_facts) > 0:
+            _, _, p_query_raw = self.graph_search_with_fact_entities(
+                query=query,
+                link_top_k=self.global_config.linking_top_k,
+                query_fact_scores=query_fact_scores,
+                top_k_facts=top_k_facts,
+                top_k_fact_indices=top_k_fact_indices,
+                passage_node_weight=self.global_config.passage_node_weight,
+                return_reset_prob=True,
+            )
+            p_query = np.asarray(p_query_raw, dtype=np.float64)
+        else:
+            p_query = np.zeros(n_nodes, dtype=np.float64)
+            dpr_ids, dpr_scores = self.dense_passage_retrieval(query)
+            norm_dpr = min_max_normalize(dpr_scores)
+            for i, doc_id in enumerate(dpr_ids.tolist()):
+                pkey = self.passage_node_keys[doc_id]
+                pvid = self.node_name_to_vertex_idx.get(pkey, None)
+                if pvid is not None:
+                    p_query[pvid] = norm_dpr[i] * self.global_config.passage_node_weight
+
+        q_sum = float(p_query.sum())
+        if q_sum > 0:
+            p_query = p_query / q_sum
+
+        # Build anchor entity reset vector p_anchor
+        p_anchor = np.zeros(n_nodes, dtype=np.float64)
+        clean_anchors = [str(e).strip() for e in (anchor_entities or []) if isinstance(e, str) and str(e).strip()]
+        unmatched_anchors = []
+        for ent in clean_anchors:
+            phrase = ent.lower()
+            pkey = compute_mdhash_id(content=phrase, prefix="entity-")
+            vid = self.node_name_to_vertex_idx.get(pkey, None)
+            if vid is not None:
+                df = max(1, len(self.ent_node_to_chunk_ids.get(pkey, set())))
+                p_anchor[vid] += 1.0 / df
+            else:
+                unmatched_anchors.append(phrase)
+
+        if unmatched_anchors and getattr(self, "entity_embeddings", None) is not None and len(self.entity_node_keys) > 0:
+            try:
+                anc_embs = self.embedding_model.batch_encode(unmatched_anchors, norm=True)
+                sims = np.dot(anc_embs, self.entity_embeddings.T)
+                for row_idx in range(len(unmatched_anchors)):
+                    best_idx = int(np.argmax(sims[row_idx]))
+                    if float(sims[row_idx, best_idx]) >= 0.78:
+                        pkey = self.entity_node_keys[best_idx]
+                        vid = self.node_name_to_vertex_idx.get(pkey, None)
+                        if vid is not None:
+                            df = max(1, len(self.ent_node_to_chunk_ids.get(pkey, set())))
+                            p_anchor[vid] += float(sims[row_idx, best_idx]) / df
+            except Exception as exc:
+                logger.warning(f"Anchor entity embedding fallback failed: {exc}")
+
+        a_sum = float(p_anchor.sum())
+        if a_sum > 0:
+            p_anchor = p_anchor / a_sum
+            eff_alpha = float(alpha)
+        else:
+            eff_alpha = 0.0
+
+        combined = eff_alpha * p_anchor + (1.0 - eff_alpha) * p_query
+
+        # Apply visited-passage damping -beta * m_visited(C_t)
+        m_visited = np.zeros(n_nodes, dtype=np.float64)
+        for pid in (visited_passage_ids or ()):
+            vid = self.node_name_to_vertex_idx.get(pid, None)
+            if vid is not None:
+                m_visited[vid] = combined[vid]
+
+        p_t = np.maximum(combined - float(beta) * m_visited, 0.0)
+        p_sum = float(p_t.sum())
+        if p_sum <= 0:
+            p_t = combined if float(combined.sum()) > 0 else p_query
+            p_sum = float(p_t.sum())
+        if p_sum > 0:
+            p_t = p_t / p_sum
+
+        ppr_sorted_doc_ids, ppr_sorted_doc_scores = self.run_ppr(p_t, damping=self.global_config.damping)
+        result = self._build_retrieval_result(query, ppr_sorted_doc_ids, ppr_sorted_doc_scores, num_to_retrieve, top_k_facts)
+        return QuerySolution(
+            question=result.query,
+            docs=result.docs,
+            doc_scores=result.scores,
+            doc_metadata=result.doc_metadata,
+            graph_seeds=result.graph_seeds,
+        )
 
 
     def rerank_facts(self,

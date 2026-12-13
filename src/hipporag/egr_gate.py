@@ -1,7 +1,9 @@
 """Gold-free routing, not a proof of entailment or answer correctness."""
+import math
 import re
 import unicodedata
 from dataclasses import dataclass,asdict
+from typing import Any, Dict, Optional, Sequence
 
 def normalize(text):
     text=unicodedata.normalize('NFKC',str(text)).casefold()
@@ -17,6 +19,10 @@ class GateDecision:
     normalized_answer:str
     matched_context_indices:tuple
     lexical_check_applicable:bool
+    risk_score:Optional[float]=None
+    risk_threshold:Optional[float]=None
+    cost_ratio:Optional[float]=None
+    risk_features:Optional[Dict[str,float]]=None
     def to_dict(self):return asdict(self)
 
 def decide(question,answer,contexts):
@@ -29,6 +35,121 @@ def decide(question,answer,contexts):
         return GateDecision(True,'boolean_answer_to_nonboolean_question',ans,(),True)
     hits=tuple(i for i,text in enumerate(contexts) if ans in normalize(text))
     return GateDecision(not bool(hits),'answer_span_found_not_entailment' if hits else 'answer_span_absent',ans,hits,True)
+
+
+# Default calibrated logistic regression weights (intercept, u_nll, s_evid, h_lex, v_struct).
+# Updated offline via disjoint calibration set; zero Gold exposure at runtime.
+DEFAULT_RISK_WEIGHTS: Dict[str, float] = {
+    'intercept': 0.25,
+    'u_nll': 2.10,
+    's_evid': -1.45,
+    'h_lex': -2.35,
+    'v_struct': 3.50,
+}
+
+
+def compute_answer_uncertainty(token_logprobs: Optional[Sequence[Dict[str, Any]]]) -> float:
+    """Compute length-normalized negative log-likelihood of the answer span tokens."""
+    if not token_logprobs:
+        return 0.0
+    # Locate the last occurrence of 'Answer:' in the token stream so NLL reflects answer confidence.
+    accum = ''
+    answer_start_idx = 0
+    for idx, item in enumerate(token_logprobs):
+        tok = str(item.get('token', ''))
+        accum += tok
+        if 'Answer:' in accum:
+            answer_start_idx = idx + 1
+    span = token_logprobs[answer_start_idx:] if answer_start_idx < len(token_logprobs) else token_logprobs
+    nlls = []
+    for item in span:
+        tok = str(item.get('token', ''))
+        if tok in ('<|im_end|>', '<|endoftext|>', '</s>', ''):
+            continue
+        lp = item.get('logprob')
+        if lp is not None:
+            nlls.append(-float(lp))
+    if not nlls:
+        return 0.0
+    return float(sum(nlls) / len(nlls))
+
+
+def extract_risk_features(
+    question: str,
+    answer: str,
+    contexts: Sequence[str],
+    *,
+    token_logprobs: Optional[Sequence[Dict[str, Any]]] = None,
+    reranker: Any = None,
+) -> Dict[str, float]:
+    """Extract 3D+ risk feature vector z(q, C_0, a_0) without Gold labels."""
+    base = decide(question, answer, contexts)
+    u_nll = compute_answer_uncertainty(token_logprobs)
+    v_struct = 1.0 if base.reason in ('empty_or_explicit_abstention', 'boolean_answer_to_nonboolean_question') else 0.0
+    h_lex = 1.0 if (not base.route_to_repair) else 0.0
+    s_evid = 0.0
+    if reranker is not None and hasattr(reranker, 'score') and contexts:
+        query_ans = f"{question} Answer: {answer}"
+        scores = reranker.score(query_ans, contexts)
+        if scores:
+            s_evid = float(max(scores))
+    return {
+        'u_nll': round(u_nll, 6),
+        's_evid': round(s_evid, 6),
+        'h_lex': h_lex,
+        'v_struct': v_struct,
+    }
+
+
+def _sigmoid(x: float) -> float:
+    if x >= 0:
+        z = math.exp(-x)
+        return 1.0 / (1.0 + z)
+    z = math.exp(x)
+    return z / (1.0 + z)
+
+
+def decide_cost_sensitive(
+    question: str,
+    answer: str,
+    contexts: Sequence[str],
+    *,
+    token_logprobs: Optional[Sequence[Dict[str, Any]]] = None,
+    reranker: Any = None,
+    cost_ratio: float = 2.0,
+    weights: Optional[Dict[str, float]] = None,
+) -> GateDecision:
+    """Cost-sensitive Bayes risk gate: g = I[P_hat(y=1|z) > lambda/(1+lambda)]."""
+    base = decide(question, answer, contexts)
+    feats = extract_risk_features(question, answer, contexts, token_logprobs=token_logprobs, reranker=reranker)
+    w = weights if weights is not None else DEFAULT_RISK_WEIGHTS
+    logit = (
+        float(w.get('intercept', 0.0))
+        + float(w.get('u_nll', 0.0)) * feats['u_nll']
+        + float(w.get('s_evid', 0.0)) * feats['s_evid']
+        + float(w.get('h_lex', 0.0)) * feats['h_lex']
+        + float(w.get('v_struct', 0.0)) * feats['v_struct']
+    )
+    p_err = _sigmoid(logit)
+    lam = float(cost_ratio)
+    tau = lam / (1.0 + lam)
+    route = (feats['v_struct'] >= 0.5) or (p_err > tau)
+    reason = (
+        base.reason
+        if feats['v_struct'] >= 0.5
+        else ('cost_sensitive_risk_above_tau' if route else 'cost_sensitive_risk_below_tau')
+    )
+    return GateDecision(
+        route_to_repair=route,
+        reason=reason,
+        normalized_answer=base.normalized_answer,
+        matched_context_indices=base.matched_context_indices,
+        lexical_check_applicable=base.lexical_check_applicable,
+        risk_score=round(p_err, 6),
+        risk_threshold=round(tau, 6),
+        cost_ratio=lam,
+        risk_features=feats,
+    )
 
 def run_grounded_gate(question,contexts,baseline_call,repair_call):
     """Callbacks own native QA and complete EGR+verification, unchanged.

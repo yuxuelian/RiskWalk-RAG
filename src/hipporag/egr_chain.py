@@ -159,8 +159,12 @@ class EvidenceChainRepairRunner:
                 seed=v['breakpoint']['retrieval_seed'];key=seed_key(seed)
                 if key in tried:reason='duplicate_seed';break
             tried.add(key);existing={p.id for p in contexts}
+            anchors=[s['answer'] for s in v['steps'] if s.get('status')=='supported' and isinstance(s.get('answer'),str) and s['answer'].strip()]
             try:
-                extra=self.retrieve(seed,self.retrieval_top_k,index+1,existing)
+                try:
+                    extra=self.retrieve(seed,self.retrieval_top_k,index+1,existing,anchors=anchors)
+                except TypeError:
+                    extra=self.retrieve(seed,self.retrieval_top_k,index+1,existing)
             except RetrievalExhausted:
                 self.emit({'kind':'retrieval_exhausted','seed':seed,'context_ids':[p.id for p in contexts]})
                 reason='retrieval_exhausted';break

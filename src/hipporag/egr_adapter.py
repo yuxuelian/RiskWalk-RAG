@@ -19,8 +19,18 @@ def run_chain(rag,solution,selected):
             text,meta,hit=rag.qa_llm.infer(messages,temperature=0,max_tokens=cfg.egr_answer_tokens,extra_body=component_generation_body(cfg.llm_extra_body,'EGR'))
             usage.append({**meta,'cache_hit':hit})
             return ('TRUNCATED_OUTPUT' if meta.get('finish_reason') not in (None,'stop') else text),meta
-        def retrieve(seed,k,round_number,existing):
-            sol=rag.retrieve([seed],num_to_retrieve=30)[0]
+        def retrieve(seed,k,round_number,existing,anchors=None):
+            if getattr(cfg,'residual_ppr_enabled',False) and hasattr(rag,'retrieve_anchor_residual_ppr'):
+                sol=rag.retrieve_anchor_residual_ppr(
+                    query=seed,
+                    anchor_entities=anchors or [],
+                    visited_passage_ids=existing,
+                    num_to_retrieve=30,
+                    alpha=getattr(cfg,'residual_ppr_alpha',0.5),
+                    beta=getattr(cfg,'residual_ppr_beta',1.0),
+                )
+            else:
+                sol=rag.retrieve([seed],num_to_retrieve=30)[0]
             candidates=[Passage(compute_mdhash_id(t,prefix='chunk-'),t) for t in sol.docs]
             result=[];seen=set(existing)
             for p in candidates:
@@ -39,13 +49,26 @@ def run_chain(rag,solution,selected):
 
 
 def run_egr(rag, solution):
-    """Native answer first; lexical evidence gate controls chain invocation."""
-    from .egr_gate import decide
+    """Native answer first; deterministic or cost-sensitive risk gate controls chain invocation."""
+    from .egr_gate import decide, decide_cost_sensitive
     from .utils.misc_utils import QuerySolution
-    selected=rag._get_qa_passages(solution) if rag.global_config.dense_enabled else solution.docs[:5]
+    cfg = rag.global_config
+    selected=rag._get_qa_passages(solution) if cfg.dense_enabled else solution.docs[:5]
     native=QuerySolution(question=solution.question,docs=list(selected))
     answered,raw,metadata=rag._native_qa([native])
-    decision=decide(solution.question,answered[0].answer,selected)
+    if getattr(cfg, 'risk_gate_enabled', False):
+        reranker = getattr(rag, 'passage_reranker', None)
+        decision = decide_cost_sensitive(
+            solution.question,
+            answered[0].answer,
+            selected,
+            token_logprobs=metadata[0].get('token_logprobs'),
+            reranker=reranker,
+            cost_ratio=getattr(cfg, 'risk_gate_lambda', 2.0),
+            weights=getattr(cfg, 'risk_gate_weights', None),
+        )
+    else:
+        decision=decide(solution.question,answered[0].answer,selected)
     if not decision.route_to_repair:
         solution.answer=answered[0].answer
         return solution,raw[0],{**metadata[0],'egr_gate':decision.to_dict(),'egr_chain_called':False}

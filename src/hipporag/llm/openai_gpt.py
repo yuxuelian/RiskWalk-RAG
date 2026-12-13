@@ -219,6 +219,15 @@ class CacheOpenAI(BaseLLM):
             metadata["cached_tokens"] = cached_tokens
         if reasoning_tokens is not None:
             metadata["reasoning_tokens"] = reasoning_tokens
+        choice_logprobs = getattr(choice, "logprobs", None)
+        if choice_logprobs is not None and getattr(choice_logprobs, "content", None):
+            lp_list = []
+            for item in choice_logprobs.content:
+                lp = getattr(item, "logprob", None)
+                if lp is not None:
+                    lp_list.append({"token": getattr(item, "token", ""), "logprob": float(lp)})
+            if lp_list:
+                metadata["token_logprobs"] = lp_list
 
         return response_message, metadata
 
