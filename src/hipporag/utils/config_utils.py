@@ -233,7 +233,7 @@ class BaseConfig:
     residual_ppr_beta: float = 1.0
     risk_gate_enabled: bool = False
     risk_gate_lambda: float = 2.0
-    risk_gate_weights: Optional[Dict[str, float]] = None
+    risk_gate_weights: Optional[dict] = None
     egr_subqueries: Optional[dict] = None
     qa_workers: int = 10
     qa_input_token_limit: int = 8000
