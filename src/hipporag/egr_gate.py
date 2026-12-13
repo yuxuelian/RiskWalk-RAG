@@ -85,8 +85,9 @@ def extract_risk_features(
     """Extract 3D+ risk feature vector z(q, C_0, a_0) without Gold labels."""
     base = decide(question, answer, contexts)
     u_nll = compute_answer_uncertainty(token_logprobs)
-    v_struct = 1.0 if base.reason in ('empty_or_explicit_abstention', 'boolean_answer_to_nonboolean_question') else 0.0
-    h_lex = 1.0 if (not base.route_to_repair) else 0.0
+    too_long = len(base.normalized_answer.split()) > 40
+    v_struct = 1.0 if (too_long or base.reason in ('empty_or_explicit_abstention', 'boolean_answer_to_nonboolean_question')) else 0.0
+    h_lex = 1.0 if (not base.route_to_repair and not too_long) else 0.0
     s_evid = 0.0
     if reranker is not None and hasattr(reranker, 'score') and contexts:
         query_ans = f"{question} Answer: {answer}"
