@@ -2216,16 +2216,31 @@ class HippoRAG:
 
         n_nodes = self.graph.vcount()
         if len(top_k_facts) > 0:
-            _, _, p_query_raw = self.graph_search_with_fact_entities(
-                query=query,
-                link_top_k=self.global_config.linking_top_k,
-                query_fact_scores=query_fact_scores,
-                top_k_facts=top_k_facts,
-                top_k_fact_indices=top_k_fact_indices,
-                passage_node_weight=self.global_config.passage_node_weight,
-                return_reset_prob=True,
-            )
-            p_query = np.asarray(p_query_raw, dtype=np.float64)
+            # Build p_query reset vector directly without running PPR twice.
+            phrase_weights = np.zeros(n_nodes, dtype=np.float64)
+            passage_weights = np.zeros(n_nodes, dtype=np.float64)
+            number_of_occurs = np.zeros(n_nodes, dtype=np.float64)
+            for rank, f in enumerate(top_k_facts):
+                fact_score = query_fact_scores[top_k_fact_indices[rank]] if query_fact_scores.ndim > 0 else query_fact_scores
+                for phrase in (f[0].lower(), f[2].lower()):
+                    pkey = compute_mdhash_id(content=phrase, prefix="entity-")
+                    pid = self.node_name_to_vertex_idx.get(pkey, None)
+                    if pid is not None:
+                        w = float(fact_score)
+                        df = len(self.ent_node_to_chunk_ids.get(pkey, set()))
+                        if df > 0:
+                            w /= df
+                        phrase_weights[pid] += w
+                        number_of_occurs[pid] += 1
+            phrase_weights = np.divide(phrase_weights, number_of_occurs, out=np.zeros_like(phrase_weights), where=number_of_occurs != 0)
+            dpr_ids, dpr_scores = self.dense_passage_retrieval(query)
+            norm_dpr = min_max_normalize(dpr_scores)
+            for i, doc_id in enumerate(dpr_ids.tolist()):
+                pkey = self.passage_node_keys[doc_id]
+                pvid = self.node_name_to_vertex_idx.get(pkey, None)
+                if pvid is not None:
+                    passage_weights[pvid] = norm_dpr[i] * self.global_config.passage_node_weight
+            p_query = phrase_weights + passage_weights
         else:
             p_query = np.zeros(n_nodes, dtype=np.float64)
             dpr_ids, dpr_scores = self.dense_passage_retrieval(query)

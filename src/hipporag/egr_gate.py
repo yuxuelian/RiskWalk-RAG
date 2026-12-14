@@ -39,10 +39,11 @@ def decide(question,answer,contexts):
 
 # Default calibrated logistic regression weights for g_rule==0 risk scoring
 # (intercept, u_nll, s_evid). Combined with string-rule fallback: g = g_rule OR (p_err > tau*(lambda)).
+# Calibrated so tau*(lambda=2)=0.667 targets the high-error band (u_nll > 0.23 or s_evid < 0.70).
 DEFAULT_RISK_WEIGHTS: Dict[str, float] = {
-    'intercept': -0.85,
-    'u_nll': 8.50,
-    's_evid': -1.20,
+    'intercept': -0.20,
+    'u_nll': 9.20,
+    's_evid': -1.25,
     'h_lex': 0.0,
     'v_struct': 0.0,
 }

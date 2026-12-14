@@ -39,6 +39,17 @@ def run_chain(rag,solution,selected):
             if len(result)!=k:raise RetrievalExhausted(f'unseen Native pool exhausted: {len(result)} of {k}')
             return result
         result=EvidenceChainRepairRunner(judge,retrieve,events.append).run(solution.question,plans,initial)
+        # Fallback QA over enriched context when repair loop aborts without an answer
+        # (e.g., duplicate_seed / protocol_error / budget_exhausted) instead of returning 'Unknown'.
+        if result.get('status') in ('duplicate_seed', 'protocol_error', 'budget_exhausted', 'retrieval_exhausted') and result.get('answer') == 'Unknown':
+            from .utils.misc_utils import QuerySolution
+            enriched_docs = [p.text for p in result['context']]
+            fb_sol = QuerySolution(question=solution.question, docs=enriched_docs)
+            fb_ans, _, fb_meta = rag._native_qa([fb_sol])
+            if fb_ans and fb_ans[0].answer and fb_ans[0].answer.strip():
+                result = {**result, 'answer': fb_ans[0].answer, 'fallback': True}
+                usage.append({**fb_meta[0], 'fallback_qa': True})
+                events.append({'kind': 'enriched_context_fallback_qa', 'prior_status': result['status'], 'answer': fb_ans[0].answer})
         try:
             result=verify_answer(solution.question,plans,result,judge,events)
         except ContextBudgetExceeded:
