@@ -37,14 +37,14 @@ def decide(question,answer,contexts):
     return GateDecision(not bool(hits),'answer_span_found_not_entailment' if hits else 'answer_span_absent',ans,hits,True)
 
 
-# Default calibrated logistic regression weights (intercept, u_nll, s_evid, h_lex, v_struct).
-# Updated offline via disjoint calibration set; zero Gold exposure at runtime.
+# Default calibrated logistic regression weights for g_rule==0 risk scoring
+# (intercept, u_nll, s_evid). Combined with string-rule fallback: g = g_rule OR (p_err > tau*(lambda)).
 DEFAULT_RISK_WEIGHTS: Dict[str, float] = {
-    'intercept': 0.25,
-    'u_nll': 2.10,
-    's_evid': -1.45,
-    'h_lex': -2.35,
-    'v_struct': 3.50,
+    'intercept': -0.85,
+    'u_nll': 8.50,
+    's_evid': -1.20,
+    'h_lex': 0.0,
+    'v_struct': 0.0,
 }
 
 
@@ -134,12 +134,17 @@ def decide_cost_sensitive(
     p_err = _sigmoid(logit)
     lam = float(cost_ratio)
     tau = lam / (1.0 + lam)
-    route = (feats['v_struct'] >= 0.5) or (p_err > tau)
-    reason = (
-        base.reason
-        if feats['v_struct'] >= 0.5
-        else ('cost_sensitive_risk_above_tau' if route else 'cost_sensitive_risk_below_tau')
-    )
+    # String-rule deterministic gate serves as the safety floor (fallback):
+    # g = g_rule OR (p_err > tau*(lambda)).
+    rule_triggered = base.route_to_repair or (feats['v_struct'] >= 0.5)
+    risk_triggered = p_err > tau
+    route = rule_triggered or risk_triggered
+    if rule_triggered:
+        reason = base.reason if base.route_to_repair else 'overlong_answer_structural_violation'
+    elif risk_triggered:
+        reason = 'cost_sensitive_risk_above_tau'
+    else:
+        reason = 'cost_sensitive_risk_below_tau'
     return GateDecision(
         route_to_repair=route,
         reason=reason,

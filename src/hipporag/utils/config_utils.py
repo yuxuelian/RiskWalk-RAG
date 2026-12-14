@@ -229,7 +229,7 @@ class BaseConfig:
     dense_enabled: bool = False
     egr_enabled: bool = False
     residual_ppr_enabled: bool = False
-    residual_ppr_alpha: float = 0.5
+    residual_ppr_alpha: float = 0.20
     residual_ppr_beta: float = 1.0
     risk_gate_enabled: bool = False
     risk_gate_lambda: float = 2.0
