@@ -46,7 +46,7 @@ def run_chain(rag,solution,selected):
             enriched_docs = [p.text for p in result['context']]
             fb_sol = QuerySolution(question=solution.question, docs=enriched_docs)
             fb_ans, _, fb_meta = rag._native_qa([fb_sol])
-            if fb_ans and fb_ans[0].answer and fb_ans[0].answer.strip():
+            if fb_ans and fb_ans[0].answer and fb_ans[0].answer.strip() and len(fb_ans[0].answer.split()) <= 40:
                 result = {**result, 'answer': fb_ans[0].answer, 'fallback': True}
                 usage.append({**fb_meta[0], 'fallback_qa': True})
                 events.append({'kind': 'enriched_context_fallback_qa', 'prior_status': result['status'], 'answer': fb_ans[0].answer})
