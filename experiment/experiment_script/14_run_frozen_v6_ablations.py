@@ -117,11 +117,9 @@ def run_dataset(ds: str):
                 }
             atomic(arm_dir / fn, rec)
 
-    # 2) Online repair-only ablations on exact frozen routed subset: wo-dag and wo-rppr
-    native_cache = load_native_cache(cfg)
+    # 2) Online repair-only ablation for exact 2x2 cell `10` (wo-inn2: Risk Gate ON, DAG+Residual PPR OFF)
     for arm, switches in [
-        ("wo-dag", {"dense_enabled": True, "egr_enabled": True, "residual_ppr_enabled": True, "risk_gate_enabled": True, "dag_frontier_enabled": False}),
-        ("wo-rppr", {"dense_enabled": True, "egr_enabled": True, "residual_ppr_enabled": False, "risk_gate_enabled": True, "dag_frontier_enabled": True}),
+        ("wo-inn2", {"dense_enabled": True, "egr_enabled": True, "residual_ppr_enabled": False, "risk_gate_enabled": True, "dag_frontier_enabled": False}),
     ]:
         arm_dir = out_base / arm / "items"
         arm_dir.mkdir(parents=True, exist_ok=True)
@@ -169,10 +167,11 @@ def run_dataset(ds: str):
             list(pool.map(process_one, rows))
 
     summary = {"dataset": ds}
-    summary["full"] = score_items(v6_dir, gold_path, runtime_path)
-    for arm in ("wo-dag", "wo-risk-gate", "wo-rppr", "wo-rule-fallback"):
-        summary[arm] = score_items(out_base / arm / "items", gold_path, runtime_path)
-    atomic(out_base / "ablation-summary.json", summary)
+    summary["11_full"] = score_items(v6_dir, gold_path, runtime_path)
+    summary["01_wo_inn1"] = score_items(out_base / "wo-risk-gate" / "items", gold_path, runtime_path)
+    summary["10_wo_inn2"] = score_items(out_base / "wo-inn2" / "items", gold_path, runtime_path)
+    summary["eff_lam2"] = score_items(out_base / "wo-rule-fallback" / "items", gold_path, runtime_path)
+    atomic(out_base / "ablation-2x2-summary.json", summary)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 
