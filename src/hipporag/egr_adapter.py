@@ -38,7 +38,7 @@ def run_chain(rag,solution,selected):
                 if len(result)==k:break
             if len(result)!=k:raise RetrievalExhausted(f'unseen Native pool exhausted: {len(result)} of {k}')
             return result
-        result=EvidenceChainRepairRunner(judge,retrieve,events.append).run(solution.question,plans,initial)
+        result=EvidenceChainRepairRunner(judge,retrieve,events.append,dag_frontier_enabled=getattr(cfg,'dag_frontier_enabled',False)).run(solution.question,plans,initial)
         # Fallback QA over enriched context when repair loop aborts without an answer
         # (e.g., duplicate_seed / protocol_error / budget_exhausted) instead of returning 'Unknown'.
         if result.get('status') in ('duplicate_seed', 'protocol_error', 'budget_exhausted', 'retrieval_exhausted') and result.get('answer') == 'Unknown':

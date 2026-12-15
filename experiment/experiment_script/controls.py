@@ -32,7 +32,7 @@ def egr_control(*,disable_gate=False,no_retrieval=False,no_verifier=False,origin
    return replace(decision,route_to_repair=True)
   gates.decide=force
  class Controlled(original):
-  def __init__(self,judge,retrieve,emit=lambda _:None):
+  def __init__(self,judge,retrieve,emit=lambda _:None,*,dag_frontier_enabled=False):
    def bounded(messages):
     text,usage=judge(messages)
     if no_retrieval:
@@ -51,7 +51,7 @@ def egr_control(*,disable_gate=False,no_retrieval=False,no_verifier=False,origin
     return text,usage
    def bridge(seed,k,round_number,existing):
     return retrieve(question.get() if original_query else seed,k,round_number,existing)
-   super().__init__(bounded,bridge,emit,retrieval_top_k=bridge_top_k,budget_offset=budget_offset)
+   super().__init__(bounded,bridge,emit,retrieval_top_k=bridge_top_k,budget_offset=budget_offset,dag_frontier_enabled=dag_frontier_enabled)
  adapter.EvidenceChainRepairRunner=Controlled
  try:yield
  finally:
